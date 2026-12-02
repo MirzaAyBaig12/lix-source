@@ -1,0 +1,187 @@
+name: Update lock and cache Lix
+
+# main is a "known-good, already-cached" lock: this job bumps flake.lock in the runner
+# only, builds the result, pushes it to cachix, verifies the paths really are in the
+# cache, and only then commits flake.lock. If anything fails, nothing is committed.
+#
+# A daily run is enough: while nothing upstream moved (`nix flake update` is a no-op)
+# the job stops right after step "changed" without building anything.
+
+on:
+  schedule:
+    # 06:03 America/Vancouver every day, all year. GitHub Actions honours the
+    # `timezone` key on cron schedules (IANA name), so DST is handled for us.
+    - cron: "3 6 * * *"
+      timezone: "America/Vancouver"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Commit the lock even if `nix flake update` changed nothing"
+        type: boolean
+        default: false
+
+concurrency:
+  group: update-and-cache
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update-and-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://cache.lix.systems
+            extra-trusted-public-keys = cache.lix.systems:aBnZUw8zA7H35Cz2RyKFVs3H4PlGTLawyY5KRbvJR8o=
+
+      # Sets the lix cache up as a substituter (so unchanged paths are just downloaded).
+      # NOTE: its own post-step push happens after the whole job, which is too late here
+      # (the commit has to come after the push), so step "Push to Cachix" pushes explicitly.
+      - uses: cachix/cachix-action@v16
+        with:
+          name: lix
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      # Fail in seconds, not after a 40 minute Lix build, if the token can't push to this cache.
+      - name: Check that we can push to the cache
+        run: |
+          set -euo pipefail
+          expr="builtins.toFile \"cachix-access-check-$GITHUB_RUN_ID\" \"$GITHUB_RUN_ID\""
+          nix build --impure --no-link --print-out-paths --expr "$expr" | cachix push lix
+
+      # Lix's test suite sandboxes builds inside the Nix build sandbox. Ubuntu 24.04 runners
+      # block unprivileged user namespaces via AppArmor, which fails those tests
+      # ("unshare: cannot change root filesystem propagation") after ~30 min of compiling.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Fail in a minute, not after a 30 min Lix build, if nested namespaces still don't work.
+      - name: Smoke test nested namespaces inside the Nix sandbox
+        run: |
+          nix build --impure --no-link --print-build-logs --expr '
+            with import <nixpkgs> { };
+            runCommand "userns-smoke-test" { nativeBuildInputs = [ util-linux ]; } "
+              unshare --user --map-root-user --mount true
+              touch $out
+            "'
+
+      # Modifies flake.lock in the working tree ONLY. No commit happens here; see the last step.
+      - name: Update the lock
+        run: nix flake update
+
+      - name: changed
+        id: changed
+        run: |
+          # There is no flake.lock in the repo until the first successful run, so an
+          # untracked lock counts as changed just like a modified one.
+          if [[ -z "$(git status --porcelain -- flake.lock)" && "${{ inputs.force }}" != "true" ]]; then
+            echo "nothing new" >> "$GITHUB_STEP_SUMMARY"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Record revisions
+        id: revs
+        if: steps.changed.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          # lix and lix-module are tarball inputs: they have no `.locked.rev` in general,
+          # so fall back to the narHash (minus the "sha256-" prefix), first 10 chars.
+          {
+            echo "### Inputs built"
+            nix flake metadata --json | jq -r '
+              .locks.nodes as $n
+              | ["nixpkgs","lix","lix-module"][]
+              | . as $k
+              | "- **\($k)**: `\(($n[$k].locked.rev // ($n[$k].locked.narHash | ltrimstr("sha256-"))) | .[0:10])`"'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Same short revisions, for the commit message.
+          nix flake metadata --json | jq -r '
+            .locks.nodes as $n
+            | ["nixpkgs","lix","lix-module"][]
+            | . as $k
+            | "\($k)=\(($n[$k].locked.rev // ($n[$k].locked.narHash | ltrimstr("sha256-"))) | .[0:10])"' \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        if: steps.changed.outputs.go == 'true'
+        run: |
+          set -uo pipefail
+          : > out-paths.txt
+          failed=()
+          lix_ok=true
+          for pkg in lix nix-eval-jobs nix-doc; do
+            # nix-eval-jobs builds against Lix; if Lix itself failed, don't retry it.
+            if [[ "$lix_ok" == false && "$pkg" == nix-eval-jobs ]]; then
+              echo "::warning::skipping $pkg (needs Lix, which failed)"
+              failed+=("$pkg")
+              continue
+            fi
+            echo "::group::$pkg"
+            if ! nix build ".#$pkg" --no-link --print-build-logs --print-out-paths | tee -a out-paths.txt; then
+              failed+=("$pkg")
+              [[ "$pkg" == lix ]] && lix_ok=false
+            fi
+            echo "::endgroup::"
+          done
+          if (( ${#failed[@]} )); then
+            echo "::error::failed targets: ${failed[*]}"
+            exit 1
+          fi
+
+      # Explicitly, and before the commit: cachix-action's own push runs after the job.
+      - name: Push to Cachix
+        if: steps.changed.outputs.go == 'true'
+        run: xargs -a out-paths.txt cachix push lix
+
+      - name: Verify cache
+        if: steps.changed.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          while read -r p; do
+            [[ -n "$p" ]] || continue
+            ok=false
+            for attempt in 1 2 3 4 5 6; do
+              if nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1; then
+                ok=true
+                break
+              fi
+              echo "not in cache yet (attempt $attempt): $p"
+              sleep 10
+            done
+            if [[ "$ok" != true ]]; then
+              echo "::error::$p is missing from https://lix.cachix.org"
+              exit 1
+            fi
+            echo "cached: $p"
+          done < out-paths.txt
+
+      # ONLY reached if the build, the push and the cache verification all succeeded.
+      - name: Commit lock
+        if: steps.changed.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flake.lock
+          if git diff --cached --quiet; then
+            echo "lock unchanged, nothing to commit"
+            exit 0
+          fi
+          git commit -m "flake.lock: bump (nixpkgs ${{ steps.revs.outputs.nixpkgs }}, lix ${{ steps.revs.outputs.lix }}, lix-module ${{ steps.revs.outputs['lix-module'] }})"
+          git pull --rebase origin main
+          git push origin HEAD:main
