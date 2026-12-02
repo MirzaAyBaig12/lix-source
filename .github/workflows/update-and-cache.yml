@@ -4,8 +4,9 @@ name: Update lock and cache Lix
 # only, builds the result, pushes it to cachix, verifies the paths really are in the
 # cache, and only then commits flake.lock. If anything fails, nothing is committed.
 #
-# A daily run is enough: while nothing upstream moved (`nix flake update` is a no-op)
-# the job stops right after step "changed" without building anything.
+# A daily run is enough: `nix flake update` is a no-op while nothing upstream moved, and
+# even when the lock does move the job first checks (by evaluation only) whether the cache
+# already has the output paths, so only genuinely new paths get built and pushed.
 
 on:
   schedule:
@@ -48,12 +49,15 @@ jobs:
             extra-trusted-public-keys = cache.lix.systems:aBnZUw8zA7H35Cz2RyKFVs3H4PlGTLawyY5KRbvJR8o=
 
       # Sets the lix cache up as a substituter (so unchanged paths are just downloaded).
-      # NOTE: its own post-step push happens after the whole job, which is too late here
-      # (the commit has to come after the push), so step "Push to Cachix" pushes explicitly.
+      # skipPush: we push explicitly in the "Push to Cachix" step, before the commit; the
+      # action's own post-step push runs after the job, which is too late, and its
+      # post-build-hook daemon can report a path as "already present" while it is still
+      # uploading, which makes the verification below flaky.
       - uses: cachix/cachix-action@v16
         with:
           name: lix
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
 
       # Fail in seconds, not after a 40 minute Lix build, if the token can't push to this cache.
       - name: Check that we can push to the cache
@@ -117,14 +121,41 @@ jobs:
             | "\($k)=\(($n[$k].locked.rev // ($n[$k].locked.narHash | ltrimstr("sha256-"))) | .[0:10])"' \
             >> "$GITHUB_OUTPUT"
 
-      - name: Build
+      # Evaluation only, nothing is built or downloaded: ask for the output paths of this
+      # lock (`--dry-run --json` lists them without realising anything) and see whether
+      # the cache already has them. If it does, there is nothing to build or push and the
+      # new lock can be committed right away.
+      - name: Check if this lock is already cached
+        id: cached
         if: steps.changed.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          : > out-paths.txt
+          need_build=false
+          for pkg in lix nix-eval-jobs; do
+            for p in $(nix build --dry-run --no-link --json ".#$pkg" | jq -r '.[].outputs[]'); do
+              echo "$p" >> out-paths.txt
+              if nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1; then
+                echo "already cached: $p"
+              else
+                echo "not cached: $p"
+                need_build=true
+              fi
+            done
+          done
+          if [[ "$need_build" == false ]]; then
+            echo "this lock is already fully cached, nothing to build or push" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "build=$need_build" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        if: steps.changed.outputs.go == 'true' && steps.cached.outputs.build == 'true'
         run: |
           set -uo pipefail
           : > out-paths.txt
           failed=()
           lix_ok=true
-          for pkg in lix nix-eval-jobs nix-doc; do
+          for pkg in lix nix-eval-jobs; do
             # nix-eval-jobs builds against Lix; if Lix itself failed, don't retry it.
             if [[ "$lix_ok" == false && "$pkg" == nix-eval-jobs ]]; then
               echo "::warning::skipping $pkg (needs Lix, which failed)"
@@ -143,9 +174,9 @@ jobs:
             exit 1
           fi
 
-      # Explicitly, and before the commit: cachix-action's own push runs after the job.
+      # Explicitly, and before the commit: cachix-action's own push is disabled (skipPush).
       - name: Push to Cachix
-        if: steps.changed.outputs.go == 'true'
+        if: steps.changed.outputs.go == 'true' && steps.cached.outputs.build == 'true'
         run: xargs -a out-paths.txt cachix push lix
 
       - name: Verify cache

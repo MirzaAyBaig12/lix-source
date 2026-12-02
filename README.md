@@ -4,10 +4,11 @@ A tiny flake whose `main` branch is a **known-good, already-cached** lock for Li
 
 The idea: `main` only moves **after** the build for that exact lock is in
 [cachix.org](https://lix.cachix.org). A daily GitHub Actions job bumps `flake.lock`
-in the runner only, builds Lix from lix `main` (plus `nix-eval-jobs` and `nix-doc`),
-pushes them to the `lix` Cachix cache, checks that every store path is really
-downloadable, and only then commits `flake.lock` to `main`. If any step fails,
-nothing is committed, so a pin to this repo never causes a source build.
+in the runner only, builds Lix from lix `main` (plus `nix-eval-jobs`), pushes them to
+the `lix` Cachix cache, checks that every store path is really downloadable, and only
+then commits `flake.lock` to `main`. If any step fails, nothing is committed, so a pin
+to this repo never causes a source build. When the cache already has the paths for the
+new lock (evaluation-only check), it skips the build and push and just commits the lock.
 
 ## Inputs
 
