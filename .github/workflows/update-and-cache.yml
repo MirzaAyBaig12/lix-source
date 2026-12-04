@@ -179,27 +179,32 @@ jobs:
         if: steps.changed.outputs.go == 'true' && steps.cached.outputs.build == 'true'
         run: xargs -a out-paths.txt cachix push lix
 
+      # Cachix uploads to S3 and the narinfo takes a while to become visible on
+      # the cache endpoint. Poll *all* paths in rounds (rather than spending the
+      # whole budget on the first missing one) and give propagation ~5 minutes.
       - name: Verify cache
         if: steps.changed.outputs.go == 'true'
         run: |
           set -euo pipefail
-          while read -r p; do
-            [[ -n "$p" ]] || continue
-            ok=false
-            for attempt in 1 2 3 4 5 6; do
-              if nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1; then
-                ok=true
-                break
-              fi
-              echo "not in cache yet (attempt $attempt): $p"
-              sleep 10
+          mapfile -t paths < <(grep -v '^$' out-paths.txt || true)
+          if (( ${#paths[@]} == 0 )); then
+            echo "nothing to verify"
+            exit 0
+          fi
+          for round in $(seq 1 20); do
+            missing=()
+            for p in "${paths[@]}"; do
+              nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1 || missing+=("$p")
             done
-            if [[ "$ok" != true ]]; then
-              echo "::error::$p is missing from https://lix.cachix.org"
-              exit 1
+            if (( ${#missing[@]} == 0 )); then
+              printf 'cached: %s\n' "${paths[@]}"
+              exit 0
             fi
-            echo "cached: $p"
-          done < out-paths.txt
+            echo "round $round/20: ${#missing[@]} path(s) not visible yet, e.g. ${missing[0]}"
+            sleep 15
+          done
+          printf '::error::missing from https://lix.cachix.org: %s\n' "${missing[@]}"
+          exit 1
 
       # ONLY reached if the build, the push and the cache verification all succeeded.
       - name: Commit lock
