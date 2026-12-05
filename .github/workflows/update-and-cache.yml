@@ -45,6 +45,11 @@ jobs:
           nix_path: nixpkgs=channel:nixos-unstable
           extra_nix_config: |
             experimental-features = nix-command flakes
+            # Never remember "not in the cache". The "already cached?" step asks for paths
+            # BEFORE they are pushed; with nix's default 1h negative narinfo TTL the verify
+            # and clean-room steps on the same runner then keep seeing that stale 404 even
+            # though the push succeeded, and the job fails for paths that really are cached.
+            narinfo-cache-negative-ttl = 0
             extra-substituters = https://cache.lix.systems
             extra-trusted-public-keys = cache.lix.systems:aBnZUw8zA7H35Cz2RyKFVs3H4PlGTLawyY5KRbvJR8o=
 
@@ -179,9 +184,10 @@ jobs:
         if: steps.changed.outputs.go == 'true' && steps.cached.outputs.build == 'true'
         run: xargs -a out-paths.txt cachix push lix
 
-      # Cachix uploads to S3 and the narinfo takes a while to become visible on
-      # the cache endpoint. Poll *all* paths in rounds (rather than spending the
-      # whole budget on the first missing one) and give propagation ~5 minutes.
+      # Cachix uploads to S3 and the narinfo can take a little while to become visible on
+      # the cache endpoint. Poll *all* paths in rounds (rather than spending the whole
+      # budget on the first missing one). Stale "not found" answers from nix's own local
+      # narinfo cache are disabled above (narinfo-cache-negative-ttl = 0).
       - name: Verify cache
         if: steps.changed.outputs.go == 'true'
         run: |
