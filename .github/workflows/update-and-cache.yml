@@ -133,7 +133,7 @@ jobs:
           : > out-paths.txt
           need_build=false
           for pkg in lix nix-eval-jobs; do
-            for p in $(nix build --dry-run --no-link --json ".#$pkg" | jq -r '.[].outputs[]'); do
+            for p in $(nix build --dry-run --no-link --json ".#$pkg^*" | jq -r '.[].outputs[]'); do
               echo "$p" >> out-paths.txt
               if nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1; then
                 echo "already cached: $p"
@@ -163,7 +163,7 @@ jobs:
               continue
             fi
             echo "::group::$pkg"
-            if ! nix build ".#$pkg" --no-link --print-build-logs --print-out-paths | tee -a out-paths.txt; then
+            if ! nix build ".#$pkg^*" --no-link --print-build-logs --print-out-paths | tee -a out-paths.txt; then
               failed+=("$pkg")
               [[ "$pkg" == lix ]] && lix_ok=false
             fi
