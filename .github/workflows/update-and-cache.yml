@@ -135,12 +135,22 @@ jobs:
         if: steps.changed.outputs.go == 'true'
         run: |
           set -euo pipefail
+          # A path counts as cached if a consumer can get it from either cache. `cachix push`
+          # skips paths that cache.nixos.org already serves (e.g. nix-doc), so asking only
+          # lix.cachix.org would report them missing forever.
+          is_cached() {
+            local s
+            for s in https://lix.cachix.org https://cache.nixos.org; do
+              nix path-info --store "$s" "$1" >/dev/null 2>&1 && return 0
+            done
+            return 1
+          }
           : > out-paths.txt
           need_build=false
           for pkg in lix nix-eval-jobs nix-doc; do
             for p in $(nix build --dry-run --no-link --json ".#$pkg^*" | jq -r '.[].outputs[]'); do
               echo "$p" >> out-paths.txt
-              if nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1; then
+              if is_cached "$p"; then
                 echo "already cached: $p"
               else
                 echo "not cached: $p"
@@ -192,6 +202,16 @@ jobs:
         if: steps.changed.outputs.go == 'true'
         run: |
           set -euo pipefail
+          # A path counts as cached if a consumer can get it from either cache. `cachix push`
+          # skips paths that cache.nixos.org already serves (e.g. nix-doc), so asking only
+          # lix.cachix.org would report them missing forever.
+          is_cached() {
+            local s
+            for s in https://lix.cachix.org https://cache.nixos.org; do
+              nix path-info --store "$s" "$1" >/dev/null 2>&1 && return 0
+            done
+            return 1
+          }
           mapfile -t paths < <(grep -v '^$' out-paths.txt || true)
           if (( ${#paths[@]} == 0 )); then
             echo "nothing to verify"
@@ -200,7 +220,7 @@ jobs:
           for round in $(seq 1 20); do
             missing=()
             for p in "${paths[@]}"; do
-              nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1 || missing+=("$p")
+              is_cached "$p" || missing+=("$p")
             done
             if (( ${#missing[@]} == 0 )); then
               printf 'cached: %s\n' "${paths[@]}"
@@ -209,7 +229,7 @@ jobs:
             echo "round $round/20: ${#missing[@]} path(s) not visible yet, e.g. ${missing[0]}"
             sleep 15
           done
-          printf '::error::missing from https://lix.cachix.org: %s\n' "${missing[@]}"
+          printf '::error::not available from lix.cachix.org or cache.nixos.org: %s\n' "${missing[@]}"
           exit 1
 
       # The real test of "a fresh machine will not compile anything": realise EVERY output
