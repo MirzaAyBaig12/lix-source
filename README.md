@@ -77,3 +77,19 @@ nix.settings = {
   ];
 };
 ```
+
+## Why `main` can be trusted
+
+A lock only reaches `main` after all of these pass in CI (see the workflow):
+
+1. **Build** every output (`^*`, not just the default ones) of `lix`, `nix-eval-jobs`, `nix-doc`.
+   Nix rebuilds a whole derivation locally if *any* output a system needs is missing from the
+   cache, so caching only `out`/`man` is not enough.
+2. **Push** to `lix.cachix.org`, then **verify** every path is visible there.
+3. **Clean-room check**: realise all outputs into an empty store with `--max-jobs 0` and only
+   the public caches as substituters. Anything that would need compiling fails the job.
+4. **Consumer simulation**: dry-run a minimal NixOS system that uses `nixosModules.default`
+   like a real config; Lix, nix-eval-jobs and nix-doc must not be in its "will be built" list.
+
+`packages.*` are built from `overlays.default` (the same overlay the module applies), so CI can
+never cache a different derivation than the one a consumer evaluates.

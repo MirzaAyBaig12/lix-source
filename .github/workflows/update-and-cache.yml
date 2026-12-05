@@ -132,7 +132,7 @@ jobs:
           set -euo pipefail
           : > out-paths.txt
           need_build=false
-          for pkg in lix nix-eval-jobs; do
+          for pkg in lix nix-eval-jobs nix-doc; do
             for p in $(nix build --dry-run --no-link --json ".#$pkg^*" | jq -r '.[].outputs[]'); do
               echo "$p" >> out-paths.txt
               if nix path-info --store https://lix.cachix.org "$p" >/dev/null 2>&1; then
@@ -155,7 +155,7 @@ jobs:
           : > out-paths.txt
           failed=()
           lix_ok=true
-          for pkg in lix nix-eval-jobs; do
+          for pkg in lix nix-eval-jobs nix-doc; do
             # nix-eval-jobs builds against Lix; if Lix itself failed, don't retry it.
             if [[ "$lix_ok" == false && "$pkg" == nix-eval-jobs ]]; then
               echo "::warning::skipping $pkg (needs Lix, which failed)"
@@ -205,6 +205,42 @@ jobs:
           done
           printf '::error::missing from https://lix.cachix.org: %s\n' "${missing[@]}"
           exit 1
+
+      # The real test of "a fresh machine will not compile anything": realise EVERY output
+      # of every package into an EMPTY store, with building disabled (--max-jobs 0) and only
+      # the public caches as substituters. If nix would have to build any derivation of this
+      # lock (for example a non-default output that nobody pushed, which is exactly what once
+      # made a rebuild compile Lix locally), this fails and nothing is committed.
+      - name: Clean-room check (nothing may need building)
+        if: steps.changed.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/clean-store"
+          rm -rf "$store"
+          nix build --store "$store" --max-jobs 0 --no-link --print-build-logs \
+            --option substituters "https://lix.cachix.org https://cache.nixos.org" \
+            ".#lix^*" ".#nix-eval-jobs^*" ".#nix-doc^*"
+          rm -rf "$store"
+
+      # Same idea from the consumer's side: a NixOS system that uses the module the way a
+      # real config does. Its "will be built" list may contain local-only things (etc, units),
+      # but never Lix, nix-eval-jobs or nix-doc.
+      - name: Consumer simulation (a system using this lock must not build Lix)
+        if: steps.changed.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          out=$(nix build --dry-run --no-link \
+            --option substituters "https://lix.cachix.org https://cache.nixos.org" \
+            ".#nixosConfigurations.consumer.config.system.build.toplevel" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out" | tail -n 40
+          to_build=$(awk '/will be built:/{f=1;next} /will be fetched|^this |^these |^don.t/{f=0} f' <<<"$out")
+          bad=$(grep -E -- '-(lix|nix-eval-jobs|nix-doc)-[0-9]' <<<"$to_build" || true)
+          if [[ -n "$bad" ]]; then
+            echo "::error::a system using this lock would build locally:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "consumer system needs no local Lix build" >> "$GITHUB_STEP_SUMMARY"
 
       # ONLY reached if the build, the push and the cache verification all succeeded.
       - name: Commit lock

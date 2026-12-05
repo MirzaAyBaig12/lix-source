@@ -30,9 +30,15 @@
       inherit (nixpkgs) lib;
 
       system = "x86_64-linux";
-      # lix-module builds Lix with its own nixpkgs' clangStdenv, so keeping a single
-      # nixpkgs for everything here is what makes the store paths reproducible.
-      packages = lix-module.packages.${system};
+      # Everything CI builds and caches comes from THE SAME overlay a consumer applies
+      # (`overlays.default` below). Never take packages from `lix-module.packages`: that
+      # is a second code path which can silently diverge from what the module ships, and
+      # then CI caches derivations nobody evaluates. Keeping a single nixpkgs for
+      # everything is also what makes the store paths reproducible.
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ self.overlays.default ];
+      };
 
       # lix-module's overlay traces a warning whenever the major version of the Lix
       # it builds does not match the version recorded in its `version.json` (still
@@ -56,9 +62,28 @@
     in
     {
       packages.${system} = {
-        lix = packages.default; # pkgs.nix = Lix
-        inherit (packages) nix-eval-jobs nix-doc;
-        default = self.packages.${system}.lix;
+        lix = pkgs.lix;
+        nix-eval-jobs = pkgs.nix-eval-jobs;
+        nix-doc = pkgs.nix-doc;
+        default = pkgs.lix;
+      };
+
+      # A minimal NixOS system that uses the module exactly like a consumer's config does.
+      # CI dry-runs it to prove that a real system using this lock does not have to build
+      # Lix (see the "Consumer simulation" step). Never deployed.
+      nixosConfigurations.consumer = lib.nixosSystem {
+        inherit system;
+        modules = [
+          self.nixosModules.default
+          {
+            boot.loader.grub.enable = false;
+            fileSystems."/" = {
+              device = "none";
+              fsType = "tmpfs";
+            };
+            system.stateVersion = "26.05";
+          }
+        ];
       };
 
       # Import the upstream module, then apply `noVersionWarning` after its overlay
