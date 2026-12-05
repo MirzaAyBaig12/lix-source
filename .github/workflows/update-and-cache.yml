@@ -241,12 +241,12 @@ jobs:
         if: steps.changed.outputs.go == 'true'
         run: |
           set -euo pipefail
-          store="$RUNNER_TEMP/clean-store"
-          rm -rf "$store"
+          # Fresh per-run directory; no cleanup (the runner is discarded, and store files are
+          # read-only so `rm -rf` fails on them, which must never fail this gate).
+          store="$RUNNER_TEMP/clean-store-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           nix build --store "$store" --max-jobs 0 --no-link --print-build-logs \
             --option substituters "https://lix.cachix.org https://cache.nixos.org" \
             ".#lix^*" ".#nix-eval-jobs^*" ".#nix-doc^*"
-          rm -rf "$store"
 
       # Same idea from the consumer's side: a NixOS system that uses the module the way a
       # real config does. Its "will be built" list may contain local-only things (etc, units),
