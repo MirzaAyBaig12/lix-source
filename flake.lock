@@ -36,11 +36,11 @@
     "lix": {
       "flake": false,
       "locked": {
-        "lastModified": 1796927117,
-        "narHash": "sha256-euBrjwCVp8NL5vUdnuvrU9JVHjE/CBqwy6cCM0CJmrI=",
-        "rev": "18d2b566ec084ec6363c4cc32a49f2a5d245f41d",
+        "lastModified": 1797089455,
+        "narHash": "sha256-lbapijt/Vha2urKvNLoBV1Zg7QzZbMR3GU2VD/NJ1+U=",
+        "rev": "da597de8a20eb4f6d0030e5e3e6d684a251e4aaf",
         "type": "tarball",
-        "url": "https://git.lix.systems/api/v1/repos/lix-project/lix/archive/18d2b566ec084ec6363c4cc32a49f2a5d245f41d.tar.gz"
+        "url": "https://git.lix.systems/api/v1/repos/lix-project/lix/archive/da597de8a20eb4f6d0030e5e3e6d684a251e4aaf.tar.gz"
       },
       "original": {
         "type": "tarball",
