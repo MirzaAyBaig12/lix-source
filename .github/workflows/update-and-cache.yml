@@ -108,20 +108,20 @@ jobs:
         if: steps.changed.outputs.go == 'true'
         run: |
           set -euo pipefail
-          # lix and lix-module are tarball inputs: they have no `.locked.rev` in general,
-          # so fall back to the narHash (minus the "sha256-" prefix), first 10 chars.
+          # Tarball inputs may not have a `.locked.rev`, so fall back to the narHash
+          # (minus the "sha256-" prefix), first 10 chars.
           {
             echo "### Inputs built"
             nix flake metadata --json | jq -r '
               .locks.nodes as $n
-              | ["nixpkgs","lix","lix-module"][]
+              | ["nixpkgs","lix"][]
               | . as $k
               | "- **\($k)**: `\(($n[$k].locked.rev // ($n[$k].locked.narHash | ltrimstr("sha256-"))) | .[0:10])`"'
           } >> "$GITHUB_STEP_SUMMARY"
           # Same short revisions, for the commit message.
           nix flake metadata --json | jq -r '
             .locks.nodes as $n
-            | ["nixpkgs","lix","lix-module"][]
+            | ["nixpkgs","lix"][]
             | . as $k
             | "\($k)=\(($n[$k].locked.rev // ($n[$k].locked.narHash | ltrimstr("sha256-"))) | .[0:10])"' \
             >> "$GITHUB_OUTPUT"
@@ -273,6 +273,12 @@ jobs:
         if: steps.changed.outputs.go == 'true'
         run: |
           set -euo pipefail
+          # Only main is allowed to move. Manual dispatch on a PR branch still runs the
+          # build/cache checks above, but must never push that lock to main.
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "not on main (${GITHUB_REF}), skipping commit" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add flake.lock
@@ -280,6 +286,6 @@ jobs:
             echo "lock unchanged, nothing to commit"
             exit 0
           fi
-          git commit -m "flake.lock: bump (nixpkgs ${{ steps.revs.outputs.nixpkgs }}, lix ${{ steps.revs.outputs.lix }}, lix-module ${{ steps.revs.outputs['lix-module'] }})"
+          git commit -m "flake.lock: bump (nixpkgs ${{ steps.revs.outputs.nixpkgs }}, lix ${{ steps.revs.outputs.lix }})"
           git pull --rebase origin main
           git push origin HEAD:main

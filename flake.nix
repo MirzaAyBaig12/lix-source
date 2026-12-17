@@ -4,16 +4,11 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-    # Lix `main`. `flake = false` because it is a plain source tree, not a flake;
-    # lix-module's overlay builds it from `lix + "/package.nix"`.
+    # Lix `main` is a flake: it exports its own NixOS module (`nixosModules.default`)
+    # and overlay (`overlays.default`), which provide `lix`, `nix-eval-jobs` and
+    # `nix-doc`.
     lix = {
       url = "https://git.lix.systems/lix-project/lix/archive/refs/heads/main.tar.gz";
-      flake = false;
-    };
-
-    lix-module = {
-      url = "https://git.lix.systems/lix-project/nixos-module/archive/main.tar.gz";
-      inputs.lix.follows = "lix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -23,7 +18,6 @@
       self,
       nixpkgs,
       lix,
-      lix-module,
       ...
     }:
     let
@@ -31,34 +25,12 @@
 
       system = "x86_64-linux";
       # Everything CI builds and caches comes from THE SAME overlay a consumer applies
-      # (`overlays.default` below). Never take packages from `lix-module.packages`: that
-      # is a second code path which can silently diverge from what the module ships, and
-      # then CI caches derivations nobody evaluates. Keeping a single nixpkgs for
-      # everything is also what makes the store paths reproducible.
+      # (`overlays.default` below). Keeping a single nixpkgs for everything is what
+      # makes the store paths reproducible.
       pkgs = import nixpkgs {
         inherit system;
         overlays = [ self.overlays.default ];
       };
-
-      # lix-module's overlay traces a warning whenever the major version of the Lix
-      # it builds does not match the version recorded in its `version.json` (still
-      # 2.96 while we deliberately track `main`, 2.97-dev). There is no option to
-      # turn that off, so rebuild the exact same package in an overlay that runs
-      # after the module's: the module's traced `lix` attribute is then never
-      # forced. Keep this in sync with lix-module's overlay.nix.
-      lixVersion = builtins.fromJSON (builtins.readFile (lix + "/version.json"));
-      versionSuffix = lib.optionalString (!lixVersion.official_release)
-        "-pre${
-          builtins.substring 0 8 (lix.lastModifiedDate or lix.lastModified or "19700101")
-        }-dev_${lix.shortRev or lix.dirtyShortRev or "dirty"}";
-      noVersionWarning =
-        final: _prev:
-        {
-          lix = final.callPackage (lix + "/package.nix") {
-            inherit versionSuffix;
-            stdenv = final.clangStdenv;
-          };
-        };
     in
     {
       packages.${system} = {
@@ -86,19 +58,8 @@
         ];
       };
 
-      # Import the upstream module, then apply `noVersionWarning` after its overlay
-      # (`mkAfter`), so `pkgs.lix` is the untraced copy of the same derivation.
-      nixosModules.default =
-        { lib, ... }:
-        {
-          imports = [ lix-module.nixosModules.default ];
-          nixpkgs.overlays = lib.mkAfter [ noVersionWarning ];
-        };
-
-      # Same thing for consumers that apply the overlay directly.
-      overlays.default = lib.composeManyExtensions [
-        lix-module.overlays.default
-        noVersionWarning
-      ];
+      # The separate lix-module flake was folded into Lix itself.
+      nixosModules.default = lix.nixosModules.default;
+      overlays.default = lix.overlays.default;
     };
 }

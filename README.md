@@ -13,16 +13,15 @@ new lock (evaluation-only check), it skips the build and push and just commits t
 ## Inputs
 
 - `nixpkgs` = `nixos-unstable`
-- `lix` = Lix `main` (the `main` tarball, `flake = false`)
-- `lix-module` = the Lix NixOS module, with `lix` and `nixpkgs` following the inputs
-  above so everything is built against one nixpkgs (this is what keeps the store
-  paths stable).
+- `lix` = Lix `main` (a flake; it exports its own NixOS module and overlay), with
+  `inputs.nixpkgs.follows = "nixpkgs"` so everything is built against one nixpkgs
+  (this is what keeps the store paths stable).
 
 ## Outputs
 
 - `packages.x86_64-linux.{lix, nix-eval-jobs, nix-doc}`
 - `packages.x86_64-linux.default` = `lix`
-- `nixosModules.default`, `overlays.default` (re-exported from `lix-module`)
+- `nixosModules.default`, `overlays.default` (re-exported from Lix's own flake)
 
 ## Schedule
 
