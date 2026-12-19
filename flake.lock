@@ -42,11 +42,11 @@
         "pre-commit-hooks": "pre-commit-hooks"
       },
       "locked": {
-        "lastModified": 1797438937,
-        "narHash": "sha256-dxSmP/itSdVRUzSirz9BQF0M+cms0oGzmo62oohr4RI=",
-        "rev": "0619b904277d395ed5a643422ec66b12651c6534",
+        "lastModified": 1797692801,
+        "narHash": "sha256-FdX3a6ugC45qffxp0jbGqeABC36MgIj5VCZkj2mchlc=",
+        "rev": "6ed1557179f1e7903f71b20a20d13775b300a96c",
         "type": "tarball",
-        "url": "https://git.lix.systems/api/v1/repos/lix-project/lix/archive/0619b904277d395ed5a643422ec66b12651c6534.tar.gz"
+        "url": "https://git.lix.systems/api/v1/repos/lix-project/lix/archive/6ed1557179f1e7903f71b20a20d13775b300a96c.tar.gz"
       },
       "original": {
         "type": "tarball",
