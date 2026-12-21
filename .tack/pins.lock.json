@@ -6,10 +6,10 @@
   "lix": {
     "type": "git",
     "url": "https://git.lix.systems/lix-project/lix",
-    "ref": "main",
-    "rev": "6ed1557179f1e7903f71b20a20d13775b300a96c",
-    "narHash": "sha256-FdX3a6ugC45qffxp0jbGqeABC36MgIj5VCZkj2mchlc=",
-    "lastModified": 1797692801
+    "ref": "refs/heads/main",
+    "rev": "12518ac9d2cb4921435e8806918aa127edec9e90",
+    "narHash": "sha256-xpL/EhbPXUVId07hoQZM4U5rm+KIUuvJR5uWbhY7kNg=",
+    "lastModified": 1797794639
   },
   "nixpkgs": {
     "type": "github",
