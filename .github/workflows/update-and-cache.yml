@@ -1,10 +1,10 @@
 name: Update lock and cache Lix
 
-# main is a "known-good, already-cached" lock: this job bumps flake.lock in the runner
+# main is a "known-good, already-cached" lock: this job bumps the tack lock in the runner
 # only, builds the result, pushes it to cachix, verifies the paths really are in the
-# cache, and only then commits flake.lock. If anything fails, nothing is committed.
+# cache, and only then commits .tack/pins.lock.json. If anything fails, nothing is committed.
 #
-# A daily run is enough: `nix flake update` is a no-op while nothing upstream moved, and
+# A daily run is enough: `tack update` is a no-op while nothing upstream moved, and
 # even when the lock does move the job first checks (by evaluation only) whether the cache
 # already has the output paths, so only genuinely new paths get built and pushed.
 
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Commit the lock even if `nix flake update` changed nothing"
+        description: "Commit the lock even if `tack update` changed nothing"
         type: boolean
         default: false
 
@@ -87,16 +87,17 @@ jobs:
               touch $out
             "'
 
-      # Modifies flake.lock in the working tree ONLY. No commit happens here; see the last step.
+      - name: Install tack
+        run: nix profile install nixpkgs#tack
+
+      # Modifies the tack lock in the working tree ONLY. No commit happens here; see the last step.
       - name: Update the lock
-        run: nix flake update
+        run: tack update --accept
 
       - name: changed
         id: changed
         run: |
-          # There is no flake.lock in the repo until the first successful run, so an
-          # untracked lock counts as changed just like a modified one.
-          if [[ -z "$(git status --porcelain -- flake.lock)" && "${{ inputs.force }}" != "true" ]]; then
+          if [[ -z "$(git status --porcelain -- .tack/pins.lock.json)" && "${{ inputs.force }}" != "true" ]]; then
             echo "nothing new" >> "$GITHUB_STEP_SUMMARY"
             echo "go=false" >> "$GITHUB_OUTPUT"
           else
@@ -108,23 +109,12 @@ jobs:
         if: steps.changed.outputs.go == 'true'
         run: |
           set -euo pipefail
-          # Tarball inputs may not have a `.locked.rev`, so fall back to the narHash
-          # (minus the "sha256-" prefix), first 10 chars.
           {
             echo "### Inputs built"
-            nix flake metadata --json | jq -r '
-              .locks.nodes as $n
-              | ["nixpkgs","lix"][]
-              | . as $k
-              | "- **\($k)**: `\(($n[$k].locked.rev // ($n[$k].locked.narHash | ltrimstr("sha256-"))) | .[0:10])`"'
+            jq -r '["nixpkgs","lix"][] as $k | "- **\($k)**: `\(.[$k].rev[0:10])`"' .tack/pins.lock.json
           } >> "$GITHUB_STEP_SUMMARY"
           # Same short revisions, for the commit message.
-          nix flake metadata --json | jq -r '
-            .locks.nodes as $n
-            | ["nixpkgs","lix"][]
-            | . as $k
-            | "\($k)=\(($n[$k].locked.rev // ($n[$k].locked.narHash | ltrimstr("sha256-"))) | .[0:10])"' \
-            >> "$GITHUB_OUTPUT"
+          jq -r '["nixpkgs","lix"][] as $k | "\($k)=\(.[$k].rev[0:10])"' .tack/pins.lock.json >> "$GITHUB_OUTPUT"
 
       # Evaluation only, nothing is built or downloaded: ask for the output paths of this
       # lock (`--dry-run --json` lists them without realising anything) and see whether
@@ -281,11 +271,11 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add flake.lock
+          git add .tack/pins.lock.json
           if git diff --cached --quiet; then
             echo "lock unchanged, nothing to commit"
             exit 0
           fi
-          git commit -m "flake.lock: bump (nixpkgs ${{ steps.revs.outputs.nixpkgs }}, lix ${{ steps.revs.outputs.lix }})"
+          git commit -m "pins: bump (nixpkgs ${{ steps.revs.outputs.nixpkgs }}, lix ${{ steps.revs.outputs.lix }})"
           git pull --rebase origin main
           git push origin HEAD:main

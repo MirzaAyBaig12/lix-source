@@ -1,26 +1,12 @@
 {
   description = "Known-good, already-cached Lix lock (main only moves after the cache has the build)";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-
-    # Lix `main` is a flake: it exports its own NixOS module (`nixosModules.default`)
-    # and overlay (`overlays.default`), which provide `lix`, `nix-eval-jobs` and
-    # `nix-doc`.
-    lix = {
-      url = "https://git.lix.systems/lix-project/lix/archive/refs/heads/main.tar.gz";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-  };
-
+  # Inputs are pinned with tack (.tack/pins.toml).
   outputs =
-    {
-      self,
-      nixpkgs,
-      lix,
-      ...
-    }:
+    { self, ... }@args:
     let
+      inputs = (import ./.tack) { overrides = args.tackOverrides or { }; };
+      inherit (inputs) nixpkgs lix;
       inherit (nixpkgs) lib;
 
       system = "x86_64-linux";

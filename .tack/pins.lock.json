@@ -1,0 +1,23 @@
+{
+  "$declared": {
+    "lix": "git+https://git.lix.systems/lix-project/lix?ref=main",
+    "nixpkgs": "github:NixOS/nixpkgs/nixos-unstable"
+  },
+  "lix": {
+    "type": "git",
+    "url": "https://git.lix.systems/lix-project/lix",
+    "ref": "main",
+    "rev": "6ed1557179f1e7903f71b20a20d13775b300a96c",
+    "narHash": "sha256-FdX3a6ugC45qffxp0jbGqeABC36MgIj5VCZkj2mchlc=",
+    "lastModified": 1797692801
+  },
+  "nixpkgs": {
+    "type": "github",
+    "owner": "NixOS",
+    "repo": "nixpkgs",
+    "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+    "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+    "lastModified": 1797460341,
+    "public": true
+  }
+}
