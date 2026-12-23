@@ -7,9 +7,9 @@
     "type": "git",
     "url": "https://git.lix.systems/lix-project/lix",
     "ref": "refs/heads/main",
-    "rev": "12518ac9d2cb4921435e8806918aa127edec9e90",
-    "narHash": "sha256-xpL/EhbPXUVId07hoQZM4U5rm+KIUuvJR5uWbhY7kNg=",
-    "lastModified": 1797794639
+    "rev": "0553241dccd27617a80c7f0a963703c83d17fe2f",
+    "narHash": "sha256-748KwviTnpmxWaHrEs+N9W6OW8Bt8cCz9Ft6r8/xxPw=",
+    "lastModified": 1797979649
   },
   "nixpkgs": {
     "type": "github",
