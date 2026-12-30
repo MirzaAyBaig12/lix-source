@@ -7,17 +7,17 @@
     "type": "git",
     "url": "https://git.lix.systems/lix-project/lix",
     "ref": "refs/heads/main",
-    "rev": "02216aabd3b7d41e996f199a090a832d777434ed",
-    "narHash": "sha256-6DwXW+jgst5GujA49PtMFYOL6sZeVVkWXAnC3rEBTpY=",
-    "lastModified": 1798491905
+    "rev": "20911158bcabed3ed545cd8953e822b6de607ddd",
+    "narHash": "sha256-3nRMTicuaIFvhvGZyrzIhhCU/XhkT/2DVvCkEzQl4HQ=",
+    "lastModified": 1798655118
   },
   "nixpkgs": {
     "type": "github",
     "owner": "NixOS",
     "repo": "nixpkgs",
-    "rev": "c4761e97a7a1219b83355ea42658cecc5f6d9b40",
-    "narHash": "sha256-5MIUMnEVzI7fB5zVYtp7fVQCyDzDlwexov826oEZs/E=",
-    "lastModified": 1798465808,
+    "rev": "0a961f2ba865a8881a7689536f72d7a37a9b0c9b",
+    "narHash": "sha256-cFFBlN1oB3vUYCTO5xXnLITRXejvLt/Nu7qx63hJFRs=",
+    "lastModified": 1798585937,
     "public": true
   }
 }
